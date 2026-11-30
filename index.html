@@ -83,7 +83,7 @@
             <details class="add-menu" id="add-menu" hidden>
               <summary>새로 추가</summary>
               <div class="add-pop">
-                <a href="#/timetable">과목 추가</a>
+                <a href="#/timetable/add">과목 추가</a>
                 <a href="#/plan">과제 · 시험</a>
                 <button type="button" data-action="focus-todo">할 일</button>
               </div>
@@ -97,6 +97,7 @@
 
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
       <input id="restore-file" type="file" accept="application/json,.json" hidden />
+      <input id="timetable-file" type="file" accept="image/*" hidden />
     </div>
     <noscript>자바스크립트를 켜야 플래너를 사용할 수 있어요.</noscript>
     <script src="school.js"></script>

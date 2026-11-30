@@ -25,6 +25,41 @@ body {
     var(--background);
 }
 
+body[data-bg="warm"] {
+  --background: #efe8dc;
+  background:
+    radial-gradient(900px 420px at 0% -10%, #f8dcc8 0%, transparent 58%),
+    var(--background);
+}
+
+body[data-bg="paper"] {
+  --background: #f4efe4;
+  background:
+    radial-gradient(900px 420px at 0% -10%, #e7dfd0 0%, transparent 58%),
+    var(--background);
+}
+
+body[data-bg="sage"] {
+  --background: #e5eee7;
+  background:
+    radial-gradient(900px 420px at 0% -10%, #d3e4d8 0%, transparent 58%),
+    var(--background);
+}
+
+body[data-bg="sky"] {
+  --background: #e6eef6;
+  background:
+    radial-gradient(900px 420px at 0% -10%, #d4e3f3 0%, transparent 58%),
+    var(--background);
+}
+
+body[data-bg="blush"] {
+  --background: #f8ebe6;
+  background:
+    radial-gradient(900px 420px at 0% -10%, #f6d5c8 0%, transparent 58%),
+    var(--background);
+}
+
 ::selection { background: #f3c2ae; }
 
 :focus-visible {
@@ -217,7 +252,51 @@ h1, h2, h3, p { margin: 0; }
   gap: 12px;
 }
 
+a.btn, a.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.timetable-head { margin-bottom: 12px; }
+
+.shot-drop {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  border: 1px dashed var(--line);
+  border-radius: 16px;
+  background: #faf7f2;
+  padding: 12px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.shot-drop.is-over { border-color: var(--primary); background: var(--primary-soft); }
+
+.shot-preview {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+.shot-side { margin: 0; }
+
+.add-layout { display: grid; gap: 16px; align-items: start; }
+
 .week-title { flex: 1; min-width: 10rem; text-align: center; font-size: 16px; }
+
+.week-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.group .week-add { padding: 12px; }
+
+.group ul + .week-add { padding-top: 0; }
+
+.week-add .input { flex: 1; min-width: 12rem; }
+
+.week-add .select { width: auto; min-width: 7rem; }
 
 .progress-track {
   height: 8px;
@@ -255,6 +334,36 @@ h1, h2, h3, p { margin: 0; }
 .group { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
 
 .group h3 { padding: 8px 12px; font-size: 14px; }
+
+.group-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 650;
+  list-style: none;
+  cursor: pointer;
+}
+
+.group-fold > summary::-webkit-details-marker { display: none; }
+
+.group-fold:not([open]) > :not(summary) { display: none; }
+
+.group-fold > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.group-fold[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
+
+.group-empty { padding: 12px 12px 0; }
 
 .group ul, .plain-list { margin: 0; padding: 0; list-style: none; }
 
@@ -479,11 +588,13 @@ h1, h2, h3, p { margin: 0; }
   .mobile-header, .tabbar { display: none; }
   main { padding: 40px 32px 48px; }
   .split { grid-template-columns: 18rem minmax(0, 1fr); align-items: start; }
+  .add-layout.has-shot { grid-template-columns: minmax(0, 1fr) minmax(16rem, 24rem); }
   .select-narrow { max-width: 10rem; }
 }
 
 @media (max-width: 767px) {
   .page-title { font-size: 24px; }
+  .shot-side { order: -1; }
 }
 
 .app {
@@ -807,6 +918,40 @@ a.stat { color: inherit; text-decoration: none; }
 .today-grid { grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr); }
 
 .today-stack { display: grid; gap: 14px; align-content: start; min-width: 0; }
+
+.today-flow { display: grid; gap: 14px; }
+
+.bg-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.bg-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  padding: 0 14px;
+}
+
+.bg-choice.is-on { border-color: var(--primary); font-weight: 650; }
+
+.bg-dot {
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.home-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+
+.home-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 
 .goal-form { display: flex; gap: 8px; }
 

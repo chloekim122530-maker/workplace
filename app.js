@@ -50,13 +50,14 @@ const ui = {
   syllabusDraft: null,
   breakPlan: null,
   breakGoal: "",
-  breakWeeks: "4",
   breakStart: "",
+  breakEnd: "",
   confirmingNext: false,
   archiveId: null,
   nextTerm: null,
-  openPanels: { catchup: false, break: false, next: false },
+  openPanels: { catchup: false, break: false, next: false, home: false },
   calFocus: null,
+  timetableImage: "",
 };
 
 let state = loadState();
@@ -78,6 +79,7 @@ function loadState() {
       sampleVersion: saved.sampleVersion || 0,
       archives: Array.isArray(saved.archives) ? saved.archives : [],
       blankSemester: Boolean(saved.blankSemester),
+      home: saved.home && typeof saved.home === "object" ? saved.home : null,
     };
   } catch {
     return emptyState();
@@ -85,7 +87,7 @@ function loadState() {
 }
 
 function emptyState() {
-  return { settings: null, gradeScale: { ...DEFAULT_SCALE }, courses: [], tasks: [], todos: [], goals: {}, goalSeeded: false, profile: null, hintDismissed: false, sampleVersion: 0, archives: [], blankSemester: false };
+  return { settings: null, gradeScale: { ...DEFAULT_SCALE }, courses: [], tasks: [], todos: [], goals: {}, goalSeeded: false, profile: null, hintDismissed: false, sampleVersion: 0, archives: [], blankSemester: false, home: null };
 }
 
 function saveState() {
@@ -487,6 +489,7 @@ function gridBounds(courses) {
 
 function parseRoute() {
   const parts = (location.hash.replace(/^#/, "") || "/").split("/").filter(Boolean);
+  if (parts[0] === "timetable" && parts[1] === "add") return { name: "timetable", adding: true };
   if (parts[0] === "timetable") return { name: "timetable" };
   if (parts[0] === "plan") return { name: "plan" };
   if (parts[0] === "review") return { name: "review" };
@@ -505,6 +508,7 @@ function routeTitle(route) {
   if (route.name === "campus") return "학교생활";
   if (route.name === "notices") return "학사 공지";
   if (route.name === "course") return "강의계획서";
+  if (route.adding) return "과목 추가";
   return "시간표";
 }
 
@@ -586,6 +590,7 @@ function render() {
   document.title = `${routeTitle(route)} · 대학생활 플래너`;
   document.getElementById("title").textContent = routeTitle(route);
   document.getElementById("eyebrow").textContent = routeEyebrow(route);
+  document.body.dataset.bg = homePrefs().background;
   view.innerHTML = viewHtml(route);
   document.querySelectorAll("[data-nav]").forEach((button) => {
     const active = isTabActive(route, button.dataset.nav);
@@ -679,10 +684,93 @@ function openTypedTasks(type, today) {
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || courseName(a.courseId).localeCompare(courseName(b.courseId), "ko"));
 }
 
+const HOME_BLOCKS = [
+  { id: "stats", label: "한눈에 보기" },
+  { id: "goal", label: "이번 주 목표" },
+  { id: "tomorrow", label: "내일 수업" },
+  { id: "ahead", label: "앞으로 7일" },
+  { id: "todo", label: "할 일" },
+  { id: "deadline", label: "마감 임박" },
+  { id: "exam", label: "시험" },
+];
+
+const BACKGROUNDS = [
+  { id: "warm", label: "따뜻한 베이지", color: "#efe8dc" },
+  { id: "paper", label: "종이", color: "#f4efe4" },
+  { id: "sage", label: "세이지", color: "#e5eee7" },
+  { id: "sky", label: "하늘", color: "#e6eef6" },
+  { id: "blush", label: "복숭아", color: "#f8ebe6" },
+];
+
+function normalizeHome(home) {
+  if (!home || typeof home !== "object") return null;
+  const known = HOME_BLOCKS.map((block) => block.id);
+  const order = Array.isArray(home.order) ? home.order.filter((id) => known.includes(id)) : [];
+  const hidden = Array.isArray(home.hidden) ? home.hidden.filter((id) => known.includes(id)) : [];
+  const background = BACKGROUNDS.some((item) => item.id === home.background) ? home.background : "warm";
+  return {
+    order: [...order, ...known.filter((id) => !order.includes(id))],
+    hidden,
+    background,
+  };
+}
+
+function homePrefs() {
+  return normalizeHome(state.home) || {
+    order: HOME_BLOCKS.map((block) => block.id),
+    hidden: [],
+    background: "warm",
+  };
+}
+
+function homeIsClassic(prefs) {
+  return prefs.hidden.length === 0
+    && prefs.order.join() === HOME_BLOCKS.map((block) => block.id).join();
+}
+
+function ensureHome() {
+  state.home = homePrefs();
+}
+
 function todayHtml() {
   const today = seoulToday();
+  const prefs = homePrefs();
+  const blocks = todayBlockHtml(today);
+  const sample = state.courses.some((course) => course.name === "수질공학실험");
+  const hint = sample && !state.hintDismissed
+    ? `<section class="hint"><p>예시로 채워 둔 한 학기 일정이에요. 그대로 고쳐서 써도 되고, 비운 뒤 내 시간표부터 적어도 돼요.</p><div class="hint-actions"><button type="button" class="btn hint-ok" data-action="dismiss-hint">알겠어요</button><button type="button" class="btn" data-action="clear-all">비우고 시작</button></div></section>`
+    : "";
+  const visible = prefs.order.filter((id) => !prefs.hidden.includes(id) && blocks[id]);
+  const body = homeIsClassic(prefs)
+    ? classicTodayHtml(today, blocks)
+    : `<div class="today-flow">${visible.map((id) => blocks[id]).join("") || '<p class="small muted">표시할 블록을 화면 구성에서 골라 주세요.</p>'}</div>`;
+  return `
+    ${messageHtml()}
+    ${hint}
+    ${homeEditorHtml(prefs)}
+    ${todayHeroHtml(today)}
+    ${body}
+  `;
+}
+
+function todayBlockHtml(today) {
   const tomorrow = addDaysIso(today, 1);
-  const tomorrowMeetings = meetingsOnDate(tomorrow);
+  const assignments = openTypedTasks("과제", today);
+  const exams = openTypedTasks("시험", today);
+  const dueSoon = assignments.filter((task) => diffDays(today, task.dueDate) <= 7);
+  return {
+    stats: `<section class="stats"><a class="stat" href="#/plan"><b>${overdueStudy(today).length}</b><span>밀린 공부</span></a><article class="stat"><b>${assignments.length}</b><span>남은 과제</span></article><article class="stat"><b>${exams.length}</b><span>다가오는 시험</span></article></section>`,
+    goal: goalPanel(today),
+    tomorrow: tomorrowPanel(tomorrow, meetingsOnDate(tomorrow)),
+    ahead: aheadPanel(today),
+    todo: todoPanel(),
+    deadline: deadlinePanel(today, dueSoon),
+    exam: examPanel(today, exams),
+  };
+}
+
+function todayHeroHtml(today) {
+  const tomorrowMeetings = meetingsOnDate(addDaysIso(today, 1));
   const assignments = openTypedTasks("과제", today);
   const exams = openTypedTasks("시험", today);
   const dueSoon = assignments.filter((task) => diffDays(today, task.dueDate) <= 7);
@@ -695,45 +783,31 @@ function todayHtml() {
     countdown ? `${courseName(countdown.courseId)} ${ddayText(countdownDiff)}` : "",
   ].filter(Boolean).join(" · ");
   const date = parseISODate(today);
-  const sample = state.courses.some((course) => course.name === "수질공학실험");
-  const hint = sample && !state.hintDismissed
-    ? `<section class="hint"><p>예시로 채워 둔 한 학기 일정이에요. 그대로 고쳐서 써도 되고, 비운 뒤 내 시간표부터 적어도 돼요.</p><div class="hint-actions"><button type="button" class="btn hint-ok" data-action="dismiss-hint">알겠어요</button><button type="button" class="btn" data-action="clear-all">비우고 시작</button></div></section>`
-    : "";
   const dday = countdown
     ? `<aside class="dday"><div><p class="small">${esc(courseName(countdown.courseId))}</p><p class="muted small">${esc(countdown.taskType)} · ${esc(formatWeekdayDate(countdown.dueDate))}</p></div><strong>${esc(ddayText(countdownDiff))}</strong></aside>`
     : `<aside class="dday"><div><p class="small">다가오는 마감</p><p class="muted small">시험이나 과제를 적으면 여기에 나와요.</p></div></aside>`;
+  return `<section class="hero"><div class="hero-main"><p class="hero-day">${date.getDate()}</p><div><p class="muted small">${date.getFullYear()}년 ${date.getMonth() + 1}월 · ${WEEKDAYS[date.getDay()]}</p><h2 class="greet">${greeting(seoulHour())}</h2><p class="muted small">${esc(summary)}</p></div></div>${dday}</section>`;
+}
+
+function classicTodayHtml(today, blocks) {
   return `
-    ${messageHtml()}
-    ${hint}
-    <section class="hero">
-      <div class="hero-main">
-        <p class="hero-day">${date.getDate()}</p>
-        <div>
-          <p class="muted small">${date.getFullYear()}년 ${date.getMonth() + 1}월 · ${WEEKDAYS[date.getDay()]}</p>
-          <h2 class="greet">${greeting(seoulHour())}</h2>
-          <p class="muted small">${esc(summary)}</p>
-        </div>
-      </div>
-      ${dday}
-    </section>
-    <section class="stats">
-      <a class="stat" href="#/plan"><b>${overdueStudy(today).length}</b><span>밀린 공부</span></a>
-      <article class="stat"><b>${assignments.length}</b><span>남은 과제</span></article>
-      <article class="stat"><b>${exams.length}</b><span>다가오는 시험</span></article>
-    </section>
-    ${goalPanel(today)}
+    ${blocks.stats}
+    ${blocks.goal}
     <section class="today-grid">
-      <div class="today-stack">
-        ${tomorrowPanel(tomorrow, tomorrowMeetings)}
-        ${aheadPanel(today)}
-        ${todoPanel()}
-      </div>
-      <div class="today-stack">
-        ${deadlinePanel(today, dueSoon)}
-        ${examPanel(today, exams)}
-      </div>
+      <div class="today-stack">${blocks.tomorrow}${blocks.ahead}${blocks.todo}</div>
+      <div class="today-stack">${blocks.deadline}${blocks.exam}</div>
     </section>
   `;
+}
+
+function homeEditorHtml(prefs) {
+  const rows = prefs.order.map((id, index) => {
+    const block = HOME_BLOCKS.find((item) => item.id === id);
+    const shown = !prefs.hidden.includes(id);
+    return `<li class="home-row"><label class="goal-check"><input type="checkbox" data-action="toggle-home-block" data-id="${esc(id)}" ${shown ? "checked" : ""} /><span>${esc(block.label)}</span></label><span class="actions"><button type="button" class="btn" data-action="move-home-block" data-id="${esc(id)}" data-dir="up" ${index === 0 ? "disabled" : ""}>위로</button><button type="button" class="btn" data-action="move-home-block" data-id="${esc(id)}" data-dir="down" ${index === prefs.order.length - 1 ? "disabled" : ""}>아래로</button></span></li>`;
+  }).join("");
+  const colors = BACKGROUNDS.map((item) => `<button type="button" class="bg-choice${prefs.background === item.id ? " is-on" : ""}" data-action="set-background" data-bg="${esc(item.id)}" aria-pressed="${prefs.background === item.id}"><span class="bg-dot" style="background:${item.color}"></span>${esc(item.label)}</button>`).join("");
+  return `<details class="card fold" data-panel="home" ${ui.openPanels.home ? "open" : ""}><summary>화면 구성</summary><div class="stack fold-body"><p class="small muted">날짜와 인사는 위에 둡니다. 아래 블록은 켜고 끄거나 순서를 바꿀 수 있고, 배경은 이 브라우저에 저장됩니다.</p><div class="bg-choices">${colors}</div><ul class="home-list">${rows}</ul><button type="button" class="btn" data-action="reset-home">기본 배치로</button></div></details>`;
 }
 
 function currentAcademicWeek(today) {
@@ -1006,12 +1080,54 @@ function examPanel(today, exams) {
   return `<section class="panel"><div class="panel-head"><h2>시험</h2><a href="#/plan">전체 보기</a></div>${rows}</section>`;
 }
 
+function scheduledCourses() {
+  return state.courses.filter((course) => !course.breakOnly);
+}
+
+function shotSrc() {
+  return ui.timetableImage.startsWith("data:image/") ? ui.timetableImage : "";
+}
+
 function timetableHtml() {
+  if (parseRoute().adding) return courseAddHtml();
+  if (scheduledCourses().length === 0) return emptyTimetableHtml();
   return `
     ${messageHtml()}
-    <div class="split">
+    <div class="between timetable-head">
+      <p class="small muted">블록을 누르면 과목을 수정할 수 있어요.</p>
+      <a class="btn-primary" href="#/timetable/add">과목 추가</a>
+    </div>
+    ${weekGridHtml()}
+  `;
+}
+
+function emptyTimetableHtml() {
+  const image = shotSrc();
+  return `
+    ${messageHtml()}
+    <section class="card stack">
+      <h2>시간표 사진으로 시작</h2>
+      <p class="small muted">에브리타임이나 수강 화면을 캡처해서 올리면, 그 사진을 보면서 과목을 적을 수 있어요.</p>
+      <div class="shot-drop" data-drop="timetable" data-action="pick-timetable">
+        ${image ? `<img class="shot-preview" src="${esc(image)}" alt="올린 시간표" />` : "<p class=\"small muted\">사진을 올리거나 여기로 끌어다 놓으세요.</p>"}
+      </div>
+      <div class="actions">
+        <button class="btn-primary" type="button" data-action="pick-timetable">${image ? "다른 사진 올리기" : "시간표 사진 올리기"}</button>
+        <a class="btn" href="#/timetable/add">과목 추가</a>
+      </div>
+      ${image ? '<button class="text-btn" type="button" data-action="clear-timetable-shot">사진 지우기</button>' : ""}
+    </section>
+  `;
+}
+
+function courseAddHtml() {
+  const image = shotSrc();
+  return `
+    ${messageHtml()}
+    <a class="small" href="#/timetable" style="font-weight:650">시간표로</a>
+    <div class="add-layout${image ? " has-shot" : ""}">
       ${courseFormHtml(ui.draft || emptyDraft(), "시간표에 추가", "create-course")}
-      ${weekGridHtml()}
+      ${image ? `<figure class="card shot-side"><img class="shot-preview" src="${esc(image)}" alt="올린 시간표" /><figcaption class="tiny muted">올린 시간표를 보면서 요일과 시간을 적어 주세요.</figcaption></figure>` : ""}
     </div>
   `;
 }
@@ -1090,7 +1206,6 @@ function weekGridHtml() {
           </div>
         </div>
       </div>
-      ${state.courses.length === 0 ? '<p class="small muted" style="margin-top:12px">추가한 과목이 이 칸에 블록으로 표시됩니다.</p>' : ""}
     </section>
   `;
 }
@@ -1257,10 +1372,18 @@ function formatDuration(minutes) {
   return `${rest}분`;
 }
 
-function overdueStudy(today) {
+function missedTasks(today) {
   return visibleTasks().filter((task) =>
-    !task.completed && isStudyTask(task) && isISODate(task.dueDate) && task.dueDate < today,
+    !task.completed && isISODate(task.dueDate) && task.dueDate < today,
+  ).sort((a, b) =>
+    a.dueDate.localeCompare(b.dueDate)
+    || courseName(a.courseId).localeCompare(courseName(b.courseId), "ko")
+    || a.text.localeCompare(b.text, "ko"),
   );
+}
+
+function overdueStudy(today) {
+  return missedTasks(today).filter((task) => isStudyTask(task));
 }
 
 function planCatchup(today, dailyMinutes, periodDays) {
@@ -1305,10 +1428,18 @@ function catchupTaskLine(item) {
 }
 
 function catchupHtml(today) {
-  const hours = esc(ui.catchupHours || "2");
-  const days = esc(ui.catchupDays || "7");
-  const late = overdueStudy(today).length;
+  const late = missedTasks(today);
   const plan = ui.catchup && ui.catchup.today === today ? ui.catchup : null;
+  const rows = late.map((task) => `
+    <li class="between">
+      <label class="task" style="flex:1">
+        <input type="checkbox" data-action="toggle-task" data-id="${esc(task.id)}" />
+        <span class="task-body">
+          <span class="small">${esc(courseName(task.courseId))} · ${esc(task.text)}</span>
+          <span class="tiny muted" style="display:block">${esc(task.taskType)} · ${esc(formatWeekdayDate(task.dueDate))}</span>
+        </span>
+      </label>
+    </li>`).join("");
   const moved = plan ? plan.moved.map((item) => `
     <li>
       <span class="small">${esc(catchupTaskLine(item))}</span>
@@ -1320,37 +1451,16 @@ function catchupHtml(today) {
       <span class="tiny muted">${esc(formatWeekdayDate(item.from))} · ${esc(item.reason)}</span>
     </li>`).join("") : "";
   return `
-    <p class="small muted">미완료인 예습, 복습, 시험준비만 오늘부터 조정 기간 안에 다시 넣습니다. 완료한 기록, 수업, 시험, 제출 마감은 그대로입니다. 시간을 적지 않은 공부는 1시간으로 계산합니다.</p>
-    <p class="small">밀린 공부 ${late}개</p>
-      <form class="stack" data-action="preview-catchup">
-        <div class="catchup-fields">
-          <label class="field">하루 가용 시간(시간)<input class="input" id="catchup-hours" name="hours" type="number" min="0.5" max="12" step="0.5" value="${hours}" required /></label>
-          <label class="field">조정 기간(일)<input class="input" id="catchup-days" name="days" type="number" min="1" max="21" step="1" value="${days}" required /></label>
-        </div>
-        <button class="btn-primary" type="submit">배치 미리보기</button>
-      </form>
-      ${plan ? `
-        ${plan.moved.length ? `<div class="stack-sm"><p class="small" style="font-weight:650">옮길 공부</p><ul class="catchup-list">${moved}</ul></div>` : ""}
-        ${plan.unplaced.length ? `<div class="stack-sm"><p class="small" style="font-weight:650">배치하지 못한 공부</p><ul class="catchup-list">${unplaced}</ul></div>` : ""}
-        ${plan.moved.length === 0 && plan.unplaced.length === 0 ? '<p class="small muted">밀린 공부가 없습니다.</p>' : ""}
-        <div class="actions">
-          <button class="btn-primary" type="button" data-action="apply-catchup" ${plan.moved.length ? "" : "disabled"}>이대로 반영</button>
-          <button class="btn" type="button" data-action="cancel-catchup">미리보기 지우기</button>
-        </div>` : ""}
+    <p class="small muted">마감이 지난 일입니다. 체크하면 완료됩니다.</p>
+    ${late.length ? `<ul class="plain-list stack-sm">${rows}</ul>${overdueStudy(today).length ? '<button class="btn-primary" type="button" data-action="preview-catchup">공부만 오늘부터 다시 배치</button>' : ""}` : '<p class="small muted">밀린 일이 없습니다.</p>'}
+    ${plan ? `
+      ${plan.moved.length ? `<div class="stack-sm"><p class="small" style="font-weight:650">옮길 공부</p><ul class="catchup-list">${moved}</ul></div>` : ""}
+      ${plan.unplaced.length ? `<div class="stack-sm"><p class="small" style="font-weight:650">배치하지 못한 공부</p><ul class="catchup-list">${unplaced}</ul></div>` : ""}
+      <div class="actions">
+        <button class="btn-primary" type="button" data-action="apply-catchup" ${plan.moved.length ? "" : "disabled"}>이대로 반영</button>
+        <button class="btn" type="button" data-action="cancel-catchup">미리보기 지우기</button>
+      </div>` : ""}
   `;
-}
-
-function readCatchupInput(form) {
-  const data = new FormData(form);
-  const hours = Number(data.get("hours"));
-  const days = Number(data.get("days"));
-  if (!Number.isFinite(hours) || hours < 0.5 || hours > 12 || !Number.isInteger(hours * 2)) {
-    return { ok: false, message: "하루 가용 시간은 0.5시간부터 12시간 사이로 입력해 주세요." };
-  }
-  if (!Number.isInteger(days) || days < 1 || days > 21) {
-    return { ok: false, message: "조정 기간은 1일부터 21일 사이로 입력해 주세요." };
-  }
-  return { ok: true, hours, days, dailyMinutes: Math.round(hours * 60) };
 }
 
 function applyCatchup() {
@@ -1385,11 +1495,6 @@ function planHtml() {
   const settings = state.settings;
   const today = seoulToday();
   const tasks = visibleTasks();
-  const week = settings ? clampWeek(ui.week || academicWeek(settings.startDate, today)) : 1;
-  const range = settings ? weekRange(settings.startDate, week) : null;
-  const weekTasks = tasks.filter((task) => task.week === week);
-  const done = weekTasks.filter((task) => task.completed).length;
-  const percent = weekTasks.length === 0 ? 0 : Math.round((done / weekTasks.length) * 100);
   const focus = tasks.filter((task) => isDueSoon(task, today));
   return `
     ${messageHtml()}
@@ -1409,24 +1514,97 @@ function planHtml() {
         <button class="btn-primary" type="button" data-action="toggle-daily" style="margin-top:8px">${ui.daily ? "주간 계획 보기" : "일일 계획 보기"}</button>
       </div>` : ""}
     ${settings && ui.daily ? dailyHtml(today, tasks) : ""}
-    ${settings && !ui.daily && range ? `
-      <section class="card stack">
-        <div class="between">
-          <button class="btn" type="button" data-action="prev-week" ${week <= 1 ? "disabled" : ""}>이전 주</button>
-          <h2 class="week-title">${week}주차 (${formatMonthDay(range.start)}~${formatMonthDay(range.end)})</h2>
-          <button class="btn" type="button" data-action="next-week" ${week >= SEMESTER_WEEKS ? "disabled" : ""}>다음 주</button>
-        </div>
-        ${weekTasks.length === 0 ? '<p class="small muted">이번 주 할 일이 없습니다.</p>' : `
-          <div>
-            <div class="between"><span class="small">이번 주 달성률</span><strong>${percent}%</strong></div>
-            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-label="이번 주 달성률"><div class="progress-bar" style="width:${percent}%"></div></div>
-          </div>
-          ${courseGroupsHtml(weekTasks, false)}
-        `}
-      </section>` : ""}
-    ${settings && !ui.planEditing ? foldHtml("catchup", `밀린 공부 다시 배치${overdueStudy(today).length ? ` · ${overdueStudy(today).length}개` : ""}`, catchupHtml(today)) : ""}
+    ${settings && !ui.daily ? weekCardHtml(settings, tasks, today) : ""}
+    ${settings && !ui.planEditing ? foldHtml("catchup", `밀린 일${missedTasks(today).length ? ` · ${missedTasks(today).length}개` : ""}`, catchupHtml(today)) : ""}
     ${foldHtml("break", "방학 목표", breakHtml())}
     ${foldHtml("next", "다음 학기", `${nextSemesterHtml(settings)}${archivesHtml()}`)}
+  `;
+}
+
+function weekCardHtml(settings, tasks, today) {
+  const week = clampWeek(ui.week || academicWeek(settings.startDate, today));
+  const range = weekRange(settings.startDate, week);
+  const weekTasks = tasks.filter((task) => task.week === week);
+  const done = weekTasks.filter((task) => task.completed).length;
+  const percent = weekTasks.length === 0 ? 0 : Math.round((done / weekTasks.length) * 100);
+  return `
+    <section class="card stack">
+      <div class="between">
+        <button class="btn" type="button" data-action="prev-week" ${week <= 1 ? "disabled" : ""}>이전 주</button>
+        <h2 class="week-title">${week}주차 (${formatMonthDay(range.start)}~${formatMonthDay(range.end)})</h2>
+        <button class="btn" type="button" data-action="next-week" ${week >= SEMESTER_WEEKS ? "disabled" : ""}>다음 주</button>
+      </div>
+      ${weekTasks.length ? `
+        <div>
+          <div class="between"><span class="small">이번 주 달성률</span><strong>${percent}%</strong></div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-label="이번 주 달성률"><div class="progress-bar" style="width:${percent}%"></div></div>
+        </div>` : ""}
+      ${weekCourseGroups(week, weekTasks)}
+    </section>
+  `;
+}
+
+function weekCourseGroups(week, weekTasks) {
+  const courses = scheduledCourses();
+  const shown = new Set(courses.map((course) => course.id));
+  const extras = [];
+  for (const task of weekTasks) {
+    if (shown.has(task.courseId) || extras.includes(task.courseId)) continue;
+    extras.push(task.courseId);
+  }
+  if (courses.length === 0 && extras.length === 0) {
+    return '<p class="small muted">시간표에 과목이 없습니다. 과목을 추가하면 여기서 할 일을 넣을 수 있습니다.</p>';
+  }
+  return [
+    ...courses.map((course) => courseWeekGroup(course, week, weekTasks.filter((task) => task.courseId === course.id))),
+    ...extras.map((courseId) => courseWeekGroup(
+      courseById(courseId) || { id: courseId, name: courseName(courseId) },
+      week,
+      weekTasks.filter((task) => task.courseId === courseId),
+    )),
+  ].join("");
+}
+
+function courseWeekGroup(course, week, items) {
+  const key = `course:${course.id}`;
+  return `
+    <details class="group group-fold" data-panel="${esc(key)}" ${ui.openPanels[key] ? "open" : ""}>
+      <summary style="${toneStyle(course.id)}"><span>${esc(course.name)}</span>${items.length ? `<span class="tiny">${items.length}개</span>` : ""}</summary>
+      ${items.length ? `<ul>${items.map((task) => taskRowHtml(task, false)).join("")}</ul>` : '<p class="small muted group-empty">할 일이 없습니다.</p>'}
+      ${planAddHtml(week, course.id)}
+    </details>
+  `;
+}
+
+function ensurePlanCourse() {
+  const found = state.courses.find((course) => course.id === "plan");
+  if (found) return found;
+  const course = {
+    id: "plan",
+    name: "할 일",
+    days: [],
+    startTime: "09:00",
+    endTime: "10:00",
+    room: "",
+    targetGrade: "A+",
+    syllabus: "",
+    grading: {},
+    scores: {},
+    breakOnly: true,
+  };
+  state.courses.push(course);
+  return course;
+}
+
+function planAddHtml(week, courseId) {
+  return `
+    <form class="week-add" data-action="add-task">
+      <input class="input" name="text" maxlength="200" placeholder="할 일" required />
+      <select class="select" name="taskType">${TASK_TYPES.map((type) => `<option>${type}</option>`).join("")}</select>
+      <input type="hidden" name="week" value="${week}" />
+      <input type="hidden" name="courseId" value="${esc(courseId)}" />
+      <button class="btn-primary" type="submit">추가</button>
+    </form>
   `;
 }
 
@@ -1510,6 +1688,10 @@ function defaultBreakStart() {
   return monday < today ? addDaysIso(monday, 7) : monday;
 }
 
+function defaultBreakEnd(start) {
+  return addDaysIso(start, 27);
+}
+
 function breakLines(goal, weeks) {
   const lines = String(goal || "").split(/\n/).map((line) => line.trim()).filter(Boolean);
   if (lines.some((line) => line.length > 80)) return { ok: false, message: "방학 목표는 한 줄에 80자 이하로 적어 주세요." };
@@ -1517,18 +1699,22 @@ function breakLines(goal, weeks) {
     return { ok: true, lines: Array.from({ length: weeks }, (_, index) => `${lines[0]} ${index + 1}주차`) };
   }
   if (lines.length === weeks) return { ok: true, lines };
-  return { ok: false, message: "방학 목표는 한 줄로 적거나, 주 수와 같은 줄 수로 적어 주세요." };
+  return { ok: false, message: `이 기간은 ${weeks}주입니다. 목표는 한 줄로 적거나 ${weeks}줄로 적어 주세요.` };
 }
 
-function planBreak(goal, weeks, startDate) {
+function planBreak(goal, startDate, endDate) {
+  if (!isISODate(startDate) || !isISODate(endDate)) return { ok: false, message: "방학 시작일과 종료일을 선택해 주세요." };
+  if (endDate < startDate) return { ok: false, message: "종료일은 시작일 이후로 선택해 주세요." };
+  const weeks = Math.ceil((diffDays(startDate, endDate) + 1) / 7);
+  if (weeks > 8) return { ok: false, message: "방학 기간은 8주 이내로 선택해 주세요." };
   const parsed = breakLines(goal, weeks);
   if (!parsed.ok) return parsed;
-  const monday = formatISODate(mondayOnOrBefore(startDate));
   const items = parsed.lines.map((text, index) => {
-    const start = addDaysIso(monday, index * 7);
-    return { text, start, due: addDaysIso(start, 6), week: index + 1 };
+    const start = addDaysIso(startDate, index * 7);
+    const weekEnd = addDaysIso(start, 6);
+    return { text, start, due: weekEnd < endDate ? weekEnd : endDate, week: index + 1 };
   });
-  return { ok: true, goal: goal.trim(), weeks, startDate: monday, items };
+  return { ok: true, goal: goal.trim(), weeks, startDate, endDate, items };
 }
 
 function ensureBreakCourse() {
@@ -1550,17 +1736,18 @@ function ensureBreakCourse() {
 
 function breakHtml() {
   const start = ui.breakStart || defaultBreakStart();
+  const end = ui.breakEnd || defaultBreakEnd(start);
   const plan = ui.breakPlan;
   const rows = plan && plan.ok
     ? plan.items.map((item) => `<li><span class="small">${esc(item.text)}</span><span class="tiny muted">${esc(formatWeekdayDate(item.start))}–${esc(formatWeekdayDate(item.due))}</span></li>`).join("")
     : "";
   return `
-    <p class="small muted">한 줄이면 주 수만큼 나누고, 여러 줄이면 한 줄이 한 주의 할 일이 됩니다. 수업과 시험, 제출 마감은 만들지 않습니다.</p>
+    <p class="small muted">시작일부터 종료일까지 7일씩 나눕니다. 한 줄이면 각 주에 같은 목표를 넣고, 여러 줄이면 한 줄이 한 주의 할 일입니다. 수업과 시험, 제출 마감은 만들지 않습니다.</p>
       <form class="stack" data-action="preview-break">
         <label class="field">목표<textarea class="textarea" id="break-goal" name="goal" maxlength="500" placeholder="예: 토목기사 필기">${esc(ui.breakGoal || "")}</textarea></label>
         <div class="catchup-fields">
-          <label class="field">주 수<input class="input" id="break-weeks" name="weeks" type="number" min="1" max="8" step="1" value="${esc(ui.breakWeeks || "4")}" required /></label>
           <label class="field">시작일<input class="input" id="break-start" name="start" type="date" value="${esc(start)}" required /></label>
+          <label class="field">종료일<input class="input" id="break-end" name="end" type="date" value="${esc(end)}" required /></label>
         </div>
         <button class="btn-primary" type="submit">주차별 미리보기</button>
       </form>
@@ -1576,12 +1763,10 @@ function breakHtml() {
 function readBreakInput(form) {
   const data = new FormData(form);
   const goal = String(data.get("goal") || "").trim();
-  const weeks = Number(data.get("weeks"));
   const start = String(data.get("start") || "");
+  const end = String(data.get("end") || "");
   if (goal.length < 2 || goal.length > 500) return { ok: false, message: "방학 목표는 2자 이상 적어 주세요." };
-  if (!Number.isInteger(weeks) || weeks < 1 || weeks > 8) return { ok: false, message: "방학은 1주부터 8주 사이로 나눠 주세요." };
-  if (!isISODate(start)) return { ok: false, message: "방학 시작일을 선택해 주세요." };
-  return planBreak(goal, weeks, start);
+  return planBreak(goal, start, end);
 }
 
 function applyBreak() {
@@ -1971,10 +2156,69 @@ function hasData() {
   return Boolean(state.settings || state.courses.length || state.tasks.length || (state.todos && state.todos.length) || goal || archived);
 }
 
+const SHOT_KEY = "html-planner-shot";
+
+function loadShot() {
+  try {
+    ui.timetableImage = localStorage.getItem(SHOT_KEY) || "";
+  } catch {
+    ui.timetableImage = "";
+  }
+  if (!shotSrc()) ui.timetableImage = "";
+}
+
+function saveShot(dataUrl) {
+  ui.timetableImage = dataUrl;
+  try {
+    localStorage.setItem(SHOT_KEY, dataUrl);
+  } catch {
+    toast("사진은 이번 화면에서만 보여요.");
+  }
+}
+
+function clearShot() {
+  ui.timetableImage = "";
+  try {
+    localStorage.removeItem(SHOT_KEY);
+  } catch {
+    ui.timetableImage = "";
+  }
+}
+
+function readTimetableShot(file) {
+  if (!file || !String(file.type || "").startsWith("image/")) {
+    ui.message = "이미지 파일을 올려 주세요.";
+    render();
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 1400;
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      saveShot(canvas.toDataURL("image/jpeg", 0.72));
+      ui.message = "";
+      render();
+      toast("시간표 사진을 올렸습니다.");
+    };
+    img.onerror = () => toast("사진을 열지 못했습니다.");
+    img.src = String(reader.result || "");
+  };
+  reader.readAsDataURL(file);
+}
+
 function clearAll() {
   if (hasData() && !window.confirm("과목, 할 일, 학기 설정을 모두 지울까요?")) return;
+  const home = state.home || null;
   state = emptyState();
+  state.home = home;
   saveState();
+  clearShot();
   ui.week = null;
   ui.draft = null;
   ui.editing = false;
@@ -2012,6 +2256,7 @@ function seedGoalOnce() {
 function loadSample(options = {}) {
   if (!options.quiet && hasData() && !window.confirm("지금 내용을 예시 데이터로 바꿀까요?")) return;
   const archives = state.archives || [];
+  const home = state.home || null;
   const settings = sampleSemester();
   state = {
     settings,
@@ -2024,6 +2269,7 @@ function loadSample(options = {}) {
     sampleVersion: 2,
     archives,
     blankSemester: false,
+    home,
     courses: [
       {
         id: "water",
@@ -2181,6 +2427,15 @@ app.addEventListener("click", (event) => {
     document.getElementById("restore-file").click();
     return;
   }
+  if (action === "pick-timetable") {
+    document.getElementById("timetable-file").click();
+    return;
+  }
+  if (action === "clear-timetable-shot") {
+    clearShot();
+    render();
+    return;
+  }
   if (action === "load-sample") {
     loadSample();
     return;
@@ -2191,6 +2446,33 @@ app.addEventListener("click", (event) => {
   }
   if (action === "dismiss-hint") {
     state.hintDismissed = true;
+    saveState();
+    render();
+    return;
+  }
+  if (action === "set-background") {
+    const background = target.dataset.bg;
+    if (!BACKGROUNDS.some((item) => item.id === background)) return;
+    ensureHome();
+    state.home.background = background;
+    saveState();
+    render();
+    return;
+  }
+  if (action === "move-home-block") {
+    ensureHome();
+    const order = state.home.order;
+    const index = order.indexOf(target.dataset.id);
+    const next = index + (target.dataset.dir === "up" ? -1 : 1);
+    if (index < 0 || next < 0 || next >= order.length) return;
+    const [item] = order.splice(index, 1);
+    order.splice(next, 0, item);
+    saveState();
+    render();
+    return;
+  }
+  if (action === "reset-home") {
+    state.home = null;
     saveState();
     render();
     return;
@@ -2308,6 +2590,16 @@ app.addEventListener("click", (event) => {
     render();
     return;
   }
+  if (action === "preview-catchup") {
+    const hours = Number(ui.catchupHours || "2");
+    const days = Number(ui.catchupDays || "7");
+    const dailyMinutes = Math.round(hours * 60);
+    const period = Number.isInteger(days) && days >= 1 && days <= 21 ? days : 7;
+    ui.catchup = planCatchup(seoulToday(), dailyMinutes, period);
+    ui.message = "";
+    render();
+    return;
+  }
   if (action === "apply-catchup") {
     applyCatchup();
     return;
@@ -2413,6 +2705,15 @@ app.addEventListener("submit", (event) => {
       state.courses.push({ ...parsed.data, id: uid(), grading: {}, scores: {} });
       state.courses.sort((a, b) => a.startTime.localeCompare(b.startTime));
       ui.draft = null;
+      saveState();
+      ui.message = "";
+      toast("과목을 시간표에 넣었습니다.");
+      if (parseRoute().adding) {
+        location.hash = "#/timetable";
+        return;
+      }
+      render();
+      return;
     } else {
       const course = activeCourse();
       if (!course) return;
@@ -2470,9 +2771,8 @@ app.addEventListener("submit", (event) => {
     return;
   }
   if (action === "add-task") {
-    const course = activeCourse();
-    if (!course) return;
     const data = new FormData(form);
+    const course = courseById(String(data.get("courseId") || "")) || activeCourse() || ensurePlanCourse();
     const week = Number(data.get("week"));
     const taskType = String(data.get("taskType") || "");
     const text = String(data.get("text") || "").trim();
@@ -2502,7 +2802,9 @@ app.addEventListener("submit", (event) => {
       dueDate: state.settings ? dueDateForWeek(state.settings.startDate, week) : "",
     });
     saveState();
+    ui.message = "";
     render();
+    toast("계획을 추가했습니다.");
     return;
   }
   if (action === "add-todo") {
@@ -2537,8 +2839,8 @@ app.addEventListener("submit", (event) => {
   if (action === "preview-break") {
     const data = new FormData(form);
     ui.breakGoal = String(data.get("goal") || "");
-    ui.breakWeeks = String(data.get("weeks") || "");
     ui.breakStart = String(data.get("start") || "");
+    ui.breakEnd = String(data.get("end") || "");
     const parsed = readBreakInput(form);
     if (!parsed.ok) {
       ui.breakPlan = null;
@@ -2548,25 +2850,8 @@ app.addEventListener("submit", (event) => {
     }
     ui.breakPlan = parsed;
     ui.breakGoal = parsed.goal;
-    ui.breakWeeks = String(parsed.weeks);
     ui.breakStart = parsed.startDate;
-    ui.message = "";
-    render();
-    return;
-  }
-  if (action === "preview-catchup") {
-    const parsed = readCatchupInput(form);
-    ui.catchupHours = String(new FormData(form).get("hours") || "");
-    ui.catchupDays = String(new FormData(form).get("days") || "");
-    if (!parsed.ok) {
-      ui.catchup = null;
-      ui.message = parsed.message;
-      render();
-      return;
-    }
-    ui.catchup = planCatchup(seoulToday(), parsed.dailyMinutes, parsed.days);
-    ui.catchupHours = String(parsed.hours);
-    ui.catchupDays = String(parsed.days);
+    ui.breakEnd = parsed.endDate;
     ui.message = "";
     render();
     return;
@@ -2609,6 +2894,18 @@ app.addEventListener("change", (event) => {
     const task = state.tasks.find((item) => item.id === target.dataset.id);
     if (!task) return;
     task.completed = target.checked;
+    saveState();
+    render();
+    return;
+  }
+  if (target.dataset.action === "toggle-home-block") {
+    const id = target.dataset.id;
+    if (!HOME_BLOCKS.some((block) => block.id === id)) return;
+    ensureHome();
+    const hidden = new Set(state.home.hidden);
+    if (target.checked) hidden.delete(id);
+    else hidden.add(id);
+    state.home.hidden = [...hidden];
     saveState();
     render();
     return;
@@ -2664,9 +2961,9 @@ app.addEventListener("input", (event) => {
     ui.breakGoal = target.value;
     return;
   }
-  if (target.id === "break-weeks" || target.id === "break-start") {
-    if (target.id === "break-weeks") ui.breakWeeks = target.value;
-    else ui.breakStart = target.value;
+  if (target.id === "break-start" || target.id === "break-end") {
+    if (target.id === "break-start") ui.breakStart = target.value;
+    else ui.breakEnd = target.value;
     if (ui.breakPlan) {
       ui.breakPlan = null;
       render();
@@ -2723,6 +3020,35 @@ app.addEventListener("compositionend", (event) => {
   if (target instanceof HTMLElement) updateSearch(target, false);
 });
 
+document.getElementById("timetable-file").addEventListener("change", (event) => {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  input.value = "";
+  if (file) readTimetableShot(file);
+});
+
+app.addEventListener("dragover", (event) => {
+  const zone = event.target instanceof Element ? event.target.closest("[data-drop='timetable']") : null;
+  if (!zone) return;
+  event.preventDefault();
+  zone.classList.add("is-over");
+});
+
+app.addEventListener("dragleave", (event) => {
+  const zone = event.target instanceof Element ? event.target.closest("[data-drop='timetable']") : null;
+  if (!zone) return;
+  zone.classList.remove("is-over");
+});
+
+app.addEventListener("drop", (event) => {
+  const zone = event.target instanceof Element ? event.target.closest("[data-drop='timetable']") : null;
+  if (!zone) return;
+  event.preventDefault();
+  zone.classList.remove("is-over");
+  const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+  if (file) readTimetableShot(file);
+});
+
 document.getElementById("restore-file").addEventListener("change", async (event) => {
   const file = event.target.files && event.target.files[0];
   event.target.value = "";
@@ -2746,6 +3072,7 @@ document.getElementById("restore-file").addEventListener("change", async (event)
       sampleVersion: next.sampleVersion || 0,
       archives: Array.isArray(next.archives) ? next.archives : [],
       blankSemester: Boolean(next.blankSemester),
+      home: next.home && typeof next.home === "object" ? next.home : state.home || null,
     };
     saveState();
     ui.week = null;
@@ -2770,6 +3097,7 @@ window.addEventListener("hashchange", () => {
   render();
 });
 
+loadShot();
 if (!location.hash) location.hash = "#/";
 const hasPhotoSample = state.courses.some((course) => course.name === "수질공학실험");
 const staleSample = state.courses.some((course) => course.name === "토질 대체수업")
