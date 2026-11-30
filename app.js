@@ -43,7 +43,6 @@ const ui = {
   campusCategory: "전체",
   noticeQuery: "",
   focusTodo: false,
-  planPending: false,
   catchup: null,
   catchupHours: "2",
   catchupDays: "7",
@@ -342,40 +341,6 @@ function gradeLimits(course) {
     limits.push("상대평가입니다. 목표 점수는 절대 기준이라, 같은 점수라도 학점은 수강생 분포에 따라 달라질 수 있습니다.");
   }
   return limits;
-}
-
-async function requestStudyPlan(course) {
-  const week = currentAcademicWeek(seoulToday()) || 9;
-  try {
-    const response = await fetch("http://127.0.0.1:3000/api/study-plan", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: course.name,
-        targetGrade: course.targetGrade,
-        grading: course.grading || {},
-        scores: course.scores || {},
-        relative: Boolean(course.relative),
-        reflection: course.reflection || "",
-        fromWeek: week,
-      }),
-    });
-    const body = await response.json();
-    ui.planPending = false;
-    if (!response.ok || !body.ok) {
-      ui.message = body.message || "기말 계획을 만들지 못했습니다.";
-      render();
-      return;
-    }
-    course.studyPlan = { priorities: body.priorities, weeks: body.weeks };
-    saveState();
-    ui.message = "";
-    render();
-  } catch {
-    ui.planPending = false;
-    ui.message = "기말 계획 서버에 연결하지 못했습니다. 학기 플래너 개발 서버가 켜져 있는지 확인해 주세요.";
-    render();
-  }
 }
 
 function minimumScore(pointsNeeded, weight) {
@@ -1253,7 +1218,6 @@ function courseHtml(id) {
       ${course.breakOnly ? "" : syllabusDraftHtml(course)}
     </section>
     ${gradingHtml(course)}
-    ${studyPlanHtml(course)}
     ${tasksHtml(course)}
   `;
 }
@@ -1299,24 +1263,6 @@ function gradingHtml(course) {
           ${state.settings ? "" : '<p class="tiny muted" style="margin-top:8px">기준표를 저장하려면 계획표에서 학기를 먼저 저장해 주세요. 계산은 기본 기준표로 됩니다.</p>'}
         </form>
       </details>
-    </section>
-  `;
-}
-
-function studyPlanHtml(course) {
-  const plan = course.studyPlan;
-  const weeks = plan && Array.isArray(plan.weeks) ? plan.weeks : [];
-  const priorities = plan && Array.isArray(plan.priorities) ? plan.priorities : [];
-  return `
-    <section class="card stack">
-      <h2>기말까지의 계획</h2>
-      <p class="small muted">필요한 점수는 위 공식으로 계산합니다. 우선순위와 주간 계획은 중간 점수와 회고를 보고 제안합니다.</p>
-      <label class="field">회고
-        <textarea class="textarea" id="course-reflection" maxlength="800" placeholder="중간고사에서 막힌 점과 남은 기간에 바꾸고 싶은 점을 적어 주세요.">${esc(course.reflection || "")}</textarea>
-      </label>
-      <button class="btn-primary" type="button" data-action="ask-plan" ${ui.planPending ? "disabled" : ""}>${ui.planPending ? "만드는 중" : "기말 계획 제안"}</button>
-      ${priorities.length ? `<div class="stack-sm"><p class="small" style="font-weight:650">우선순위</p><ul class="plain-list stack-sm">${priorities.map((item) => `<li class="small">${esc(item)}</li>`).join("")}</ul></div>` : ""}
-      ${weeks.length ? `<div class="stack-sm"><p class="small" style="font-weight:650">주간 공부 계획</p><ul class="plain-list stack-sm">${weeks.map((item) => `<li class="small"><strong>${esc(item.week)}주차</strong> ${esc(item.focus)}</li>`).join("")}</ul></div>` : ""}
     </section>
   `;
 }
@@ -2549,24 +2495,6 @@ app.addEventListener("click", (event) => {
     delete course.scores[target.dataset.name];
     saveState();
     render();
-    return;
-  }
-  if (action === "ask-plan") {
-    const course = activeCourse();
-    const reflectionBox = document.getElementById("course-reflection");
-    if (!course || !(reflectionBox instanceof HTMLTextAreaElement) || ui.planPending) return;
-    const reflection = reflectionBox.value.trim();
-    if (reflection.length < 4 || reflection.length > 800) {
-      ui.message = "회고는 4자 이상 800자 이하로 입력해 주세요.";
-      render();
-      return;
-    }
-    course.reflection = reflection;
-    saveState();
-    ui.message = "";
-    ui.planPending = true;
-    render();
-    requestStudyPlan(course);
     return;
   }
   if (action === "delete-task") {
