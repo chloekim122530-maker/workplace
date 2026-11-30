@@ -249,7 +249,7 @@ function resolvedEvents() {
   return (SCHOOL.events || []).map((event) => {
     const date = dateInWeek(start, event.week, event.startDay || 0);
     const end = dateInWeek(start, event.endWeek || event.week, event.endDay ?? event.startDay ?? 0);
-    return { title: event.title, date, end };
+    return { title: `예시 · ${event.title}`, date, end };
   });
 }
 
@@ -1998,7 +1998,7 @@ function campusHtml() {
       <input id="campus-search" class="input" placeholder="일정, 혜택 검색" value="${esc(ui.campusQuery)}" />
       <a class="btn" href="#/notices">학사 공지</a>
     </div>
-    <p class="tiny muted">2026년 2학기 시간표와 공과대학 제휴 목록 예시입니다. 문구는 school.js에서 바꿀 수 있습니다.</p>
+    <p class="status">예시 데이터입니다. 특정 학교의 공식 학사일정이나, 확인된 제휴 할인이 아닙니다.</p>
     <div id="campus-results">${campusResultsHtml()}</div>
   `;
 }
@@ -2016,15 +2016,17 @@ function campusResultsHtml() {
   return `
     <div class="stack">
       <section class="card stack-sm">
-        <h2>학사일정</h2>
+        <h2>학사일정 예시</h2>
+        <p class="small muted">개강일이 들어 있는 주부터 주차만 맞춰 둔 날짜입니다. 학교 공식 학사일정과 다릅니다.</p>
         ${events.length === 0 ? '<p class="small muted">표시할 학사일정이 없습니다.</p>' : `<ul class="plain-list stack-sm">${events.map((event) => `<li class="event-row"><span>${esc(event.title)}</span><span class="tiny muted">${formatKoreanDate(event.date)}${event.end && event.end !== event.date ? ` – ${formatKoreanDate(event.end)}` : ""}</span></li>`).join("")}</ul>`}
       </section>
       <section class="card stack">
-        <h2>제휴와 혜택</h2>
+        <h2>제휴와 혜택 예시</h2>
+        <p class="small muted">가게 이름과 할인 문구만 있는 예시입니다. 학교명, 매장, 확인일이 없어 실제 혜택이 아닙니다.</p>
         <div class="days">
           ${["전체", ...CATEGORIES].map((item) => `<button type="button" class="chip${ui.campusCategory === item ? " is-on" : ""}" data-action="set-category" data-category="${esc(item)}" aria-pressed="${ui.campusCategory === item}">${esc(item)}</button>`).join("")}
         </div>
-        ${benefits.length === 0 ? '<p class="small muted">표시할 혜택이 없습니다.</p>' : `<ul class="plain-list stack-sm">${benefits.map((item) => `<li class="event-row"><p class="benefit-cat">${esc(item.category)}</p><p style="font-weight:650">${esc(item.name)}</p><p class="small muted">${esc(item.benefit)}</p></li>`).join("")}</ul>`}
+        ${benefits.length === 0 ? '<p class="small muted">표시할 혜택이 없습니다.</p>' : `<ul class="plain-list stack-sm">${benefits.map((item) => `<li class="event-row"><p class="benefit-cat">${esc(item.category)} · 예시</p><p style="font-weight:650">${esc(item.name)}</p><p class="small muted">${esc(item.benefit)}</p></li>`).join("")}</ul>`}
       </section>
     </div>
   `;
@@ -2033,6 +2035,7 @@ function campusResultsHtml() {
 function noticesHtml() {
   return `
     <a class="small" href="#/campus" style="font-weight:650">학교생활로</a>
+    <p class="status">예시 공지입니다. 학교 공식 공지가 아니고, 날짜는 주차에 맞춰 둔 값입니다.</p>
     <input id="notice-search" class="input" placeholder="공지 검색" value="${esc(ui.noticeQuery)}" style="max-width:20rem" />
     <div id="notice-results">${noticeResultsHtml()}</div>
   `;
@@ -2044,7 +2047,7 @@ function noticeResultsHtml() {
     .filter((notice) => !keyword || `${notice.title} ${notice.body}`.toLowerCase().includes(keyword))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)));
   if (notices.length === 0) return '<p class="small muted">표시할 공지가 없습니다.</p>';
-  return `<ul class="plain-list stack">${notices.map((notice) => `<li class="card"><p class="tiny muted">${isISODate(notice.date) ? formatKoreanDate(notice.date) : esc(notice.date)}</p><h2 style="margin-top:4px">${esc(notice.title)}</h2><p class="small pre" style="margin-top:8px">${esc(notice.body)}</p></li>`).join("")}</ul>`;
+  return `<ul class="plain-list stack">${notices.map((notice) => `<li class="card"><p class="tiny muted">예시${isISODate(notice.date) ? ` · ${formatKoreanDate(notice.date)}` : ""}</p><h2 style="margin-top:4px">${esc(notice.title)}</h2><p class="small pre" style="margin-top:8px">${esc(notice.body)}</p></li>`).join("")}</ul>`;
 }
 
 function readCourseForm(form) {
